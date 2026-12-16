@@ -13,103 +13,98 @@ declare(strict_types=1);
 namespace Aphiria\Framework\Tests\Console\Commands\Preload;
 
 use Aphiria\Framework\Console\Commands\Preload\OpcacheFileDiscovery;
-use PHPUnit\Framework\Attributes\RequiresPhpExtension;
+use Aphiria\Framework\Console\Commands\Preload\PreloadException;
 use PHPUnit\Framework\TestCase;
 
 class OpcacheFileDiscoveryTest extends TestCase
 {
-    private OpcacheFileDiscovery $discovery;
-
-    protected function setUp(): void
+    public function testDefaultStatusGetterUsesOpcache(): void
     {
-        $this->discovery = new OpcacheFileDiscovery();
+        try {
+            $files = new OpcacheFileDiscovery()->discoverFiles();
+            $this->assertIsArray($files);
+        } catch (PreloadException $ex) {
+            // OPcache is unavailable or disabled in this environment (eg CLI without opcache.enable_cli)
+            $this->assertNotEmpty($ex->getMessage());
+        }
     }
 
-    #[RequiresPhpExtension('Zend OPcache')]
     public function testDiscoverFilesAppliesCustomExcludePatterns(): void
     {
-        if (!\function_exists('opcache_get_status')) {
-            $this->markTestSkipped('OPcache extension is not available');
-        }
+        $discovery = self::createDiscovery([
+            ['hits' => 1, 'full_path' => '/app/src/Foo.php'],
+            ['hits' => 1, 'full_path' => '/app/vendor/foo/Bar.php'],
+        ]);
 
-        $status = \opcache_get_status(true);
-
-        if ($status === false) {
-            $this->markTestSkipped('OPcache is disabled');
-        }
-
-        $excludePatterns = ['/vendor/'];
-        $files = $this->discovery->discoverFiles($excludePatterns);
-
-        // Verify excluded patterns are not included
-        foreach ($files as $file) {
-            $this->assertStringNotContainsString('/vendor/', $file);
-        }
+        $this->assertSame(['/app/src/Foo.php'], $discovery->discoverFiles(['/vendor/']));
     }
 
-    #[RequiresPhpExtension('Zend OPcache')]
+    public function testDiscoverFilesExcludesFilesBelowMinHits(): void
+    {
+        $discovery = self::createDiscovery([
+            ['hits' => 4, 'full_path' => '/app/src/Cold.php'],
+            ['hits' => 5, 'full_path' => '/app/src/Hot.php'],
+        ]);
+
+        $this->assertSame(['/app/src/Hot.php'], $discovery->discoverFiles([], 5));
+    }
+
     public function testDiscoverFilesFiltersTestFiles(): void
     {
-        if (!\function_exists('opcache_get_status')) {
-            $this->markTestSkipped('OPcache extension is not available');
-        }
+        $discovery = self::createDiscovery([
+            ['hits' => 1, 'full_path' => '/app/src/Foo.php'],
+            ['hits' => 1, 'full_path' => '/app/tests/Bar.php'],
+            ['hits' => 1, 'full_path' => '/app/src/FooTest.php'],
+            ['hits' => 1, 'full_path' => '/app/vendor/phpunit/phpunit/Baz.php'],
+        ]);
 
-        $status = \opcache_get_status(true);
-
-        if ($status === false) {
-            $this->markTestSkipped('OPcache is disabled');
-        }
-
-        $files = $this->discovery->discoverFiles();
-
-        // Verify no test files are included
-        foreach ($files as $file) {
-            $this->assertStringNotContainsString('/tests/', $file);
-            $this->assertStringNotContainsString('/Tests/', $file);
-            $this->assertStringNotContainsString('Test.php', $file);
-            $this->assertStringNotContainsString('/vendor/phpunit/', $file);
-        }
+        $this->assertSame(['/app/src/Foo.php'], $discovery->discoverFiles());
     }
 
-    #[RequiresPhpExtension('Zend OPcache')]
-    public function testDiscoverFilesReturnsFilesFromOpcache(): void
-    {
-        // This test requires OPcache to be enabled
-        // It serves as a basic smoke test when OPcache is available
-        if (!\function_exists('opcache_get_status')) {
-            $this->markTestSkipped('OPcache extension is not available');
-        }
-
-        $status = \opcache_get_status(true);
-
-        if ($status === false) {
-            $this->markTestSkipped('OPcache is disabled');
-        }
-
-        // Just verify no exception is thrown and an array is returned
-        $files = $this->discovery->discoverFiles();
-        $this->assertIsArray($files);
-    }
-
-    #[RequiresPhpExtension('Zend OPcache')]
     public function testDiscoverFilesReturnsResultsSortedAlphabetically(): void
     {
-        if (!\function_exists('opcache_get_status')) {
-            $this->markTestSkipped('OPcache extension is not available');
-        }
+        $discovery = self::createDiscovery([
+            ['hits' => 1, 'full_path' => '/app/src/B.php'],
+            ['hits' => 1, 'full_path' => '/app/src/A.php'],
+        ]);
 
-        $status = \opcache_get_status(true);
+        $this->assertSame(['/app/src/A.php', '/app/src/B.php'], $discovery->discoverFiles());
+    }
 
-        if ($status === false) {
-            $this->markTestSkipped('OPcache is disabled');
-        }
+    public function testDiscoverFilesSkipsScriptsWithMissingData(): void
+    {
+        $discovery = self::createDiscovery([
+            ['full_path' => '/app/src/NoHits.php'],
+            ['hits' => 1],
+            ['hits' => 1, 'full_path' => '/app/src/Foo.php'],
+        ]);
 
-        $files = $this->discovery->discoverFiles();
+        $this->assertSame(['/app/src/Foo.php'], $discovery->discoverFiles());
+    }
 
-        if (\count($files) > 1) {
-            $sortedFiles = $files;
-            \sort($sortedFiles);
-            $this->assertSame($sortedFiles, $files);
-        }
+    public function testDiscoverFilesThrowsExceptionWhenOpcacheStatusIsFalse(): void
+    {
+        $this->expectException(PreloadException::class);
+        $this->expectExceptionMessage('Could not get OPcache status - OPcache may be disabled');
+
+        new OpcacheFileDiscovery(static fn(): bool => false)->discoverFiles();
+    }
+
+    public function testDiscoverFilesThrowsExceptionWhenScriptsAreMissing(): void
+    {
+        $this->expectException(PreloadException::class);
+        $this->expectExceptionMessage('No scripts found in OPcache');
+
+        new OpcacheFileDiscovery(static fn(): array => [])->discoverFiles();
+    }
+    /**
+     * Creates a discovery whose OPcache status contains the input scripts
+     *
+     * @param array<mixed> $scripts The OPcache scripts
+     * @return OpcacheFileDiscovery The discovery
+     */
+    private static function createDiscovery(array $scripts): OpcacheFileDiscovery
+    {
+        return new OpcacheFileDiscovery(static fn(): array => ['scripts' => $scripts]);
     }
 }

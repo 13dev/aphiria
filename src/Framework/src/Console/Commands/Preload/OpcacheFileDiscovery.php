@@ -12,22 +12,33 @@ declare(strict_types=1);
 
 namespace Aphiria\Framework\Console\Commands\Preload;
 
+use Closure;
+
 /**
  * Defines the OPcache-based file discovery strategy
  */
 final class OpcacheFileDiscovery implements IFileDiscovery
 {
+    /** @var Closure(): (array|false) The function that gets the OPcache status */
+    private readonly Closure $getOpcacheStatus;
+
+    /**
+     * @param (Closure(): (array|false))|null $getOpcacheStatus The function that gets the OPcache status, or null to use OPcache directly
+     */
+    public function __construct(?Closure $getOpcacheStatus = null)
+    {
+        $this->getOpcacheStatus = $getOpcacheStatus ?? static fn(): array|false => \function_exists('opcache_get_status')
+            ? \opcache_get_status(true)
+            : throw new PreloadException('OPcache extension is not available');
+    }
+
     /**
      * @inheritdoc
      */
     #[\Override]
     public function discoverFiles(array $excludePatterns = [], int $minHits = 1): array
     {
-        if (!\function_exists('opcache_get_status')) {
-            throw new PreloadException('OPcache extension is not available');
-        }
-
-        $status = \opcache_get_status(true);
+        $status = ($this->getOpcacheStatus)();
 
         if ($status === false) {
             throw new PreloadException('Could not get OPcache status - OPcache may be disabled');

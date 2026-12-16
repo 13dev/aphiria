@@ -74,6 +74,22 @@ class PreloadCommandHandlerTest extends TestCase
         $this->assertSame(StatusCode::Ok, $result);
     }
 
+    public function testHandleWarmsUrlsBeforeDiscoveringFiles(): void
+    {
+        $this->output
+            ->expects($this->exactly(2))
+            ->method('writeln')
+            ->with($this->callback(static fn(string $message): bool => \in_array($message, ['<info>Warming: ' . __FILE__ . '</info>', '<comment>No files found in OPcache matching the criteria</comment>'], true)));
+        $this->fileDiscovery
+            ->method('discoverFiles')
+            ->willReturn([]);
+
+        $input = new Input('app:preload', ['urls' => [__FILE__]], []);
+        $result = $this->handler->handle($input, $this->output);
+
+        $this->assertSame(StatusCode::Ok, $result);
+    }
+
     public function testHandleWithCustomOutputPath(): void
     {
         $this->fileDiscovery

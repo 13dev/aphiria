@@ -52,13 +52,13 @@ declare(strict_types=1);
 PHP;
 
         foreach ($files as $file) {
-            $escapedFile = \addslashes($file);
-            $script .= "if (\\file_exists('$escapedFile')) {\n";
-            $script .= "    \\opcache_compile_file('$escapedFile');\n";
+            $escapedFile = \var_export($file, true);
+            $script .= "if (\\file_exists($escapedFile)) {\n";
+            $script .= "    \\opcache_compile_file($escapedFile);\n";
             $script .= "}\n";
         }
 
-        $result = \file_put_contents($outputPath, $script);
+        $result = @\file_put_contents($outputPath, $script);
 
         if ($result === false) {
             throw new PreloadException("Failed to write preload script to '$outputPath'");

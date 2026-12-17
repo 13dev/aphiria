@@ -30,8 +30,8 @@ final class PreloadCommandHandler implements ICommandHandler
      * @param IPreloadScriptGenerator $generator The preload script generator
      */
     public function __construct(
-        private readonly IFileDiscovery $fileDiscovery,
-        private readonly IPreloadScriptGenerator $generator,
+        private readonly IFileDiscovery $fileDiscovery = new \Aphiria\Framework\Console\Commands\Preload\OpcacheFileDiscovery(),
+        private readonly IPreloadScriptGenerator $generator = new \Aphiria\Framework\Console\Commands\Preload\PreloadScriptGenerator(),
     ) {}
 
     /**
